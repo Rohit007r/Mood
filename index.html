@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>generative art</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:ital@0;1&display=swap');
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #0a0a0f; overflow: hidden; width: 100vw; height: 100vh; cursor: none; }
+  canvas { display: block; position: fixed; top: 0; left: 0; }
+
+  #ui {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    z-index: 10;
+    align-items: center;
+    justify-content: center;
+    max-width: 98vw;
+  }
+
+  button {
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    color: rgba(255,255,255,0.45);
+    background: rgba(255,255,255,0.04);
+    border: 0.5px solid rgba(255,255,255,0.12);
+    padding: 6px 13px;
+    border-radius: 20px;
+    cursor: pointer;
+    transition: all 0.2s;
+    white-space: nowrap;
+  }
+  button:hover, button.active {
+    color: rgba(255,255,255,0.95);
+    background: rgba(255,255,255,0.12);
+    border-color: rgba(255,255,255,0.35);
+  }
+  button.active { border-color: rgba(255,255,255,0.55); }
+
+  #action-row {
+    position: fixed;
+    top: 18px;
+    right: 20px;
+    display: flex;
+    gap: 8px;
+    z-index: 10;
+  }
+
+  #hint {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-family: 'Space Mono', monospace;
+    font-size: 12px;
+    color: rgba(255,255,255,0.18);
+    letter-spacing: 0.15em;
+    pointer-events: none;
+    transition: opacity 1s;
+    text-align: center;
+    line-height: 2.2;
+  }
+
+  #cursor {
+    position: fixed;
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: white;
+    pointer-events: none;
+    transform: translate(-50%, -50%);
+    z-index: 100;
+    mix-blend-mode: difference;
+  }
+</style>
+</head>
+<body>
+
+<canvas id="c"></canvas>
+<div id="hint">move your mouse<br>to start creating</div>
+<div id="cursor"></div>
+
+<div id="action-row">
+  <button onclick="clearCanvas()">clear</button>
+  <button onclick="saveArt()">save png</button>
+</div>
+
+<div id="ui"></div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const hint = document.getElementById('hint');
+const cursor = document.getElementById('cursor');
+const ui = document.getElementById('ui');
+
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+const modes = [
+  'trails','explosion','web','ripple','galaxy',
+  'dna','fireworks','ink','constellation','fluid',
+  'neon','snow','lava','laser','bubbles',
+  'lightning','vortex','kaleidoscope','smoke','matrix'
+];
+
+let modeIndex = 0;
+let mouse = { x: canvas.width/2, y: canvas.height/2, px: canvas.width/2, py: canvas.height/2 };
+let hue = 0, frame = 0, moved = false;
+let particles = [];
+let points = [];
+
+modes.forEach((m, i) => {
+  const btn = document.createElement('button');
+  btn.textContent = m;
+  btn.id = 'btn-' + i;
+  if (i === 0) btn.classList.add('active');
+  btn.onclick = () => setMode(i);
+  ui.appendChild(btn);
+});
+
+function setMode(i) {
+  document.getElementById('btn-' + modeIndex).classList.remove('active');
+  modeIndex = i;
+  document.getElementById('btn-' + i).classList.add('active');
+  particles = [];
+  points = [];
+}
+
+window.addEventListener('resize', () => {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+});
+
+window.addEventListener('mousemove', e => {
+  mouse.px = mouse.x; mouse.py = mouse.y;
+  mouse.x = e.clientX; mouse.y = e.clientY;
+  cursor.style.left = e.clientX + 'px';
+  cursor.style.top = e.clientY + 'px';
+  if (!moved) { moved = true; hint.style.opacity = '0'; }
+  onMove();
+});
+
+window.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const t = e.touches[0];
+  mouse.px = mouse.x; mouse.py = mouse.y;
+  mouse.x = t.clientX; mouse.y = t.clientY;
+  if (!moved) { moved = true; hint.style.opacity = '0'; }
+  onMove();
+}, { passive: false });
+
+function spawn(o) { particles.push(o); }
+
+function onMove() {
+  hue = (hue + 1.8) % 360;
+  const dx = mouse.x - mouse.px, dy = mouse.y - mouse.py;
+  const speed = Math.sqrt(dx*dx + dy*dy);
+  const mode = modes[modeIndex];
+
+  if (mode === 'trails') {
+    for (let i = 0; i < Math.min(speed*0.6+3, 18); i++)
+      spawn({ type:'dot', x:mouse.x+(Math.random()-.5)*8, y:mouse.y+(Math.random()-.5)*8, vx:(Math.random()-.5)*2, vy:(Math.random()-.5)*2-0.8, life:1, decay:0.018+Math.random()*0.015, size:2+Math.random()*6, hue:hue+Math.random()*40-20, sat:85 });
+  }
+  if (mode === 'explosion') {
+    for (let i = 0; i < 10; i++) {
+      const a = Math.PI*2/10*i+Math.random()*0.4, s = 3+Math.random()*5;
+      spawn({ type:'dot', x:mouse.x, y:mouse.y, vx:Math.cos(a)*s, vy:Math.sin(a)*s, life:1, decay:0.018+Math.random()*0.018, size:3+Math.random()*5, hue:hue+i*12, sat:90 });
+    }
+  }
+  if (mode === 'web') {
+    spawn({ type:'line', x:mouse.x, y:mouse.y, px:mouse.px, py:mouse.py, life:1, decay:0.007, hue, sat:70 });
+  }
+  if (mode === 'ripple') {
+    spawn({ type:'ripple', x:mouse.x, y:mouse.y, r:2, maxR:50+Math.random()*70, life:1, decay:0.018, hue, sat:80 });
+  }
+  if (mode === 'galaxy') {
+    for (let i = 0; i < 6; i++) {
+      const a = Math.random()*Math.PI*2, d = Math.random()*25;
+      spawn({ type:'dot', x:mouse.x+Math.cos(a)*d, y:mouse.y+Math.sin(a)*d, vx:Math.cos(a+Math.PI/2)*(1+Math.random()*2), vy:Math.sin(a+Math.PI/2)*(1+Math.random()*2), life:1, decay:0.01+Math.random()*0.012, size:1+Math.random()*3, hue:hue+d*3, sat:90 });
+    }
+  }
+  if (mode === 'dna') {
+    const t = frame * 0.1;
+    for (let i = 0; i < 2; i++) {
+      const offset = i === 0 ? 1 : -1;
+      spawn({ type:'dot', x:mouse.x+Math.sin(t+i*Math.PI)*20, y:mouse.y, vx:offset*0.5, vy:-0.5-Math.random(), life:1, decay:0.02, size:4, hue:hue+i*120, sat:90 });
+    }
+    spawn({ type:'line', x:mouse.x+Math.sin(t)*20, y:mouse.y, px:mouse.x-Math.sin(t)*20, py:mouse.y, life:1, decay:0.04, hue:hue+60, sat:60 });
+  }
+  if (mode === 'fireworks') {
+    if (Math.random() < 0.35) {
+      for (let i = 0; i < 16; i++) {
+        const a = Math.PI*2/16*i;
+        spawn({ type:'dot', x:mouse.x, y:mouse.y, vx:Math.cos(a)*(2+Math.random()*5), vy:Math.sin(a)*(2+Math.random()*5), life:1, decay:0.015+Math.random()*0.015, size:2+Math.random()*3, hue:hue+Math.random()*60, sat:95 });
+      }
+    }
+  }
+  if (mode === 'ink') {
+    for (let i = 0; i < 4; i++)
+      spawn({ type:'dot', x:mouse.x+(Math.random()-.5)*20, y:mouse.y+(Math.random()-.5)*20, vx:(Math.random()-.5)*0.5, vy:0.3+Math.random()*0.5, life:1, decay:0.006+Math.random()*0.008, size:4+Math.random()*10, hue:220+Math.random()*60, sat:20+Math.random()*30 });
+  }
+  if (mode === 'constellation') {
+    points.push({ x:mouse.x, y:mouse.y, hue });
+    if (points.length > 80) points.shift();
+  }
+  if (mode === 'fluid') {
+    for (let i = 0; i < 5; i++) {
+      const a = Math.atan2(dy, dx)+(Math.random()-.5)*1.2;
+      spawn({ type:'dot', x:mouse.x, y:mouse.y, vx:Math.cos(a)*speed*0.15, vy:Math.sin(a)*speed*0.15, life:1, decay:0.01+Math.random()*0.01, size:6+Math.random()*8, hue:hue+Math.random()*30, sat:70 });
+    }
+  }
+  if (mode === 'neon') {
+    for (let k = 0; k < 3; k++)
+      spawn({ type:'line', x:mouse.x+(Math.random()-.5)*4, y:mouse.y+(Math.random()-.5)*4, px:mouse.px+(Math.random()-.5)*4, py:mouse.py+(Math.random()-.5)*4, life:1, decay:0.015, hue:hue+k*40, sat:100, glow:true });
+  }
+  if (mode === 'snow') {
+    for (let i = 0; i < 8; i++)
+      spawn({ type:'dot', x:mouse.x+(Math.random()-.5)*30, y:mouse.y, vx:(Math.random()-.5)*0.8, vy:0.5+Math.random()*1.5, life:1, decay:0.008+Math.random()*0.008, size:1+Math.random()*4, hue:200, sat:10 });
+  }
+  if (mode === 'lava') {
+    for (let i = 0; i < 5; i++)
+      spawn({ type:'dot', x:mouse.x+(Math.random()-.5)*15, y:mouse.y+(Math.random()-.5)*15, vx:(Math.random()-.5)*2, vy:-(0.5+Math.random()*2), life:1, decay:0.012+Math.random()*0.015, size:5+Math.random()*12, hue:Math.random()*40, sat:100 });
+  }
+  if (mode === 'laser') {
+    spawn({ type:'line', x:mouse.x, y:mouse.y, px:mouse.px, py:mouse.py, life:1, decay:0.03, hue, sat:100, glow:true, thick:3 });
+  }
+  if (mode === 'bubbles') {
+    if (Math.random() < 0.5)
+      spawn({ type:'circle', x:mouse.x+(Math.random()-.5)*30, y:mouse.y+(Math.random()-.5)*30, r:4+Math.random()*20, vx:(Math.random()-.5)*0.5, vy:-(0.3+Math.random()*0.8), life:1, decay:0.01+Math.random()*0.01, hue:hue+Math.random()*60, sat:70 });
+  }
+  if (mode === 'lightning') {
+    if (Math.random() < 0.4) {
+      let lx = mouse.x, ly = mouse.y;
+      for (let i = 0; i < 8; i++) {
+        const nx = lx+(Math.random()-.5)*60, ny = ly+20+Math.random()*30;
+        spawn({ type:'line', x:nx, y:ny, px:lx, py:ly, life:1, decay:0.08+Math.random()*0.05, hue:200+Math.random()*40, sat:20, glow:true, thick:1+Math.random()*2 });
+        lx = nx; ly = ny;
+      }
+    }
+  }
+  if (mode === 'vortex') {
+    for (let i = 0; i < 5; i++) {
+      const a = frame*0.15+i*(Math.PI*2/5), r = 20+i*8;
+      spawn({ type:'dot', x:mouse.x+Math.cos(a)*r, y:mouse.y+Math.sin(a)*r, vx:Math.cos(a+Math.PI/2)*2, vy:Math.sin(a+Math.PI/2)*2, life:1, decay:0.025, size:2+i*0.5, hue:hue+i*30, sat:90 });
+    }
+  }
+  if (mode === 'kaleidoscope') {
+    for (let i = 0; i < 6; i++) {
+      const a = Math.PI*2/6*i;
+      const ox = Math.cos(a)*(mouse.x-canvas.width/2) - Math.sin(a)*(mouse.y-canvas.height/2) + canvas.width/2;
+      const oy = Math.sin(a)*(mouse.x-canvas.width/2) + Math.cos(a)*(mouse.y-canvas.height/2) + canvas.height/2;
+      spawn({ type:'dot', x:ox, y:oy, vx:(Math.random()-.5)*2, vy:(Math.random()-.5)*2, life:1, decay:0.02, size:3+Math.random()*5, hue:hue+i*60, sat:85 });
+    }
+  }
+  if (mode === 'smoke') {
+    for (let i = 0; i < 4; i++)
+      spawn({ type:'dot', x:mouse.x+(Math.random()-.5)*20, y:mouse.y+(Math.random()-.5)*20, vx:(Math.random()-.5)*1.5, vy:-(0.3+Math.random()*0.8), life:1, decay:0.005+Math.random()*0.007, size:10+Math.random()*25, hue, sat:30 });
+  }
+  if (mode === 'matrix') {
+    for (let i = 0; i < 5; i++)
+      spawn({ type:'text', x:mouse.x+(Math.random()-.5)*40, y:mouse.y, vy:1+Math.random()*3, life:1, decay:0.015+Math.random()*0.01, hue:120, sat:90, char:String.fromCharCode(33+Math.floor(Math.random()*94)) });
+  }
+}
+
+function draw() {
+  frame++;
+  ctx.fillStyle = 'rgba(10,10,15,0.13)';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  if (modes[modeIndex] === 'constellation' && points.length > 1) {
+    for (let i = 0; i < points.length; i++) {
+      for (let j = i+1; j < points.length; j++) {
+        const dx = points[i].x-points[j].x, dy = points[i].y-points[j].y;
+        const dist = Math.sqrt(dx*dx+dy*dy);
+        if (dist < 120) {
+          ctx.beginPath();
+          ctx.moveTo(points[i].x, points[i].y);
+          ctx.lineTo(points[j].x, points[j].y);
+          ctx.strokeStyle = `hsla(${points[i].hue},80%,70%,${(1-dist/120)*0.5})`;
+          ctx.lineWidth = 0.8;
+          ctx.stroke();
+        }
+      }
+      ctx.beginPath();
+      ctx.arc(points[i].x, points[i].y, 2, 0, Math.PI*2);
+      ctx.fillStyle = `hsla(${points[i].hue},80%,75%,0.7)`;
+      ctx.fill();
+    }
+  }
+
+  for (let i = particles.length-1; i >= 0; i--) {
+    const p = particles[i];
+    p.life -= p.decay;
+    if (p.life <= 0) { particles.splice(i, 1); continue; }
+
+    if (p.type === 'dot') {
+      p.x += p.vx; p.y += p.vy;
+      p.vy += 0.04; p.vx *= 0.99;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, Math.max(0.1, p.size*p.life), 0, Math.PI*2);
+      ctx.fillStyle = `hsla(${p.hue},${p.sat}%,65%,${p.life*0.85})`;
+      ctx.fill();
+    }
+    if (p.type === 'line') {
+      ctx.beginPath();
+      ctx.moveTo(p.px, p.py);
+      ctx.lineTo(p.x, p.y);
+      if (p.glow) { ctx.shadowColor = `hsl(${p.hue},100%,70%)`; ctx.shadowBlur = 12; }
+      ctx.strokeStyle = `hsla(${p.hue},${p.sat}%,70%,${p.life*0.7})`;
+      ctx.lineWidth = (p.thick||1.5)*p.life;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+    }
+    if (p.type === 'ripple') {
+      p.r += (p.maxR-p.r)*0.08;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI*2);
+      ctx.strokeStyle = `hsla(${p.hue},${p.sat}%,70%,${p.life*0.5})`;
+      ctx.lineWidth = 2*p.life;
+      ctx.stroke();
+    }
+    if (p.type === 'circle') {
+      p.x += p.vx; p.y += p.vy;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI*2);
+      ctx.strokeStyle = `hsla(${p.hue},${p.sat}%,70%,${p.life*0.6})`;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = `hsla(${p.hue},${p.sat}%,80%,${p.life*0.08})`;
+      ctx.fill();
+    }
+    if (p.type === 'text') {
+      p.y += p.vy;
+      ctx.font = `${12+Math.random()*4}px 'Space Mono', monospace`;
+      ctx.fillStyle = `hsla(${p.hue},${p.sat}%,60%,${p.life*0.9})`;
+      ctx.fillText(p.char, p.x, p.y);
+    }
+  }
+
+  if (particles.length > 4000) particles.splice(0, 200);
+  requestAnimationFrame(draw);
+}
+
+function clearCanvas() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  particles = []; points = [];
+}
+
+function saveArt() {
+  const link = document.createElement('a');
+  link.download = 'generative-art.png';
+  link.href = canvas.toDataURL();
+  link.click();
+}
+
+draw();
+</script>
+</body>
+</html>
